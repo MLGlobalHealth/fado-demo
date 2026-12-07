@@ -40,29 +40,47 @@
   svg .val { font-size: 12px; font-weight: 600; }
   .take { margin-top: 12px; padding: 10px 12px; border-left: 4px solid var(--blue); background: #eef3f8; border-radius: 0 8px 8px 0; }
   .take.miss { border-left-color: var(--neg); background: #fbeeec; }
-  .foot { font-size: 0.8rem; color: var(--muted); margin-top: 14px; }
+  .foot { font-size: 0.8rem; color: var(--muted); margin-top: 12px; }
+  .foot summary { color: var(--text-2); cursor: pointer; }
   .foot p { margin: 4px 0; }
+  /* landscape iPad: datasets on the left, chart on the right, no scrolling */
+  @media (orientation: landscape) and (min-width: 900px) {
+    main { max-width: none; height: var(--vh, 100vh); display: grid; grid-template-columns: 290px 1fr; grid-template-rows: minmax(0, 1fr); gap: 14px; padding: 12px 14px; }
+    aside { overflow-y: auto; }
+    h1 { font-size: 1.4rem; }
+    .lead { font-size: 0.86rem; margin: 4px 0 10px; }
+    .picker { grid-template-columns: 1fr 1fr; gap: 6px; }
+    .picker button { font-size: 0.92rem; padding: 7px 9px; min-height: 50px; }
+    .picker button small { font-size: 0.72rem; margin-top: 2px; }
+    .card { margin-top: 0; display: flex; flex-direction: column; min-height: 0; }
+    .card h2 { font-size: 1.2rem; }
+    .q { font-size: 0.95rem; }
+    .take { margin-top: 8px; font-size: 0.95rem; padding: 8px 10px; }
+    .foot { font-size: 0.72rem; }
+  }
 </style>
 </head>
 <body>
-<main>
+<main id="app">
+  <aside>
   <h1>FADO on real data</h1>
   <p class="lead">Tap a dataset. Each one compares <b class="f">FADO</b>, which estimates the causal effect of each feature, with two
     measures of how much a prediction model relies on each feature: <b class="s">SHAP</b> and <b class="p">permutation importance</b>.</p>
   <div class="picker" id="picker"></div>
-  <div class="card">
-    <h2 id="title"></h2>
-    <p class="q" id="question"></p>
-    <p class="meta" id="meta"></p>
-    <svg id="chart" role="img"></svg>
-    <div class="take" id="take"></div>
-  </div>
-  <div class="foot">
+  <details class="foot" id="foot"><summary>How to read the chart</summary>
     <p><b>FADO</b>: estimated effect on the outcome of raising a feature by two standard deviations (in outcome sd); bars show ±2 bootstrap sd (30 resamples).
       Blue raises the outcome, red lowers it. One pretrained model, no tuning, no causal graph supplied.</p>
     <p><b>SHAP</b>: mean |TreeSHAP value| and <b>permutation importance</b>: drop in held-out R² when the feature is shuffled (5-fold), both for a gradient-boosted model (300 trees, depth 3).
       Neither has a direction. Each method has its own scale; rows are sorted by FADO.</p>
     <p>Everything was computed in advance on a sample of at most 512 rows; nothing runs on this device. Paper: arxiv.org/abs/2611.15607 · Live version for your own CSV: mlgh.net/fado-demo</p>
+</details>
+  </aside>
+  <div class="card" id="card">
+    <h2 id="title"></h2>
+    <p class="q" id="question"></p>
+    <p class="meta" id="meta"></p>
+    <svg id="chart" role="img"></svg>
+    <div class="take" id="take"></div>
   </div>
 </main>
 <script src="data.js"></script>
@@ -119,6 +137,9 @@
   };
   var ORDER = ["titanic", "adult", "compas", "heart", "student", "bike", "nhanes", "lalonde_log", "nhefs", "cattaneo2"];
   var D = window.FADO_DATA, NS = "http://www.w3.org/2000/svg";
+  var LAND = window.matchMedia("(orientation: landscape) and (min-width: 900px)");
+  function setVh() { document.documentElement.style.setProperty("--vh", window.innerHeight + "px"); }
+  setVh();
   var $ = function (id) { return document.getElementById(id); };
   function el(name, attrs, text) {
     var e = document.createElementNS(NS, name);
@@ -151,7 +172,12 @@
     var p = d.features.length, idx = [];
     for (var i = 0; i < p; i++) idx.push(i);
     idx.sort(function (a, b) { return Math.abs(d.fado[b]) - Math.abs(d.fado[a]); });
-    var W = Math.max(560, Math.round(svg.getBoundingClientRect().width || 860)), top = 46, rowH = 38, H = top + p * rowH + 8;
+    var W = Math.max(560, Math.round(svg.getBoundingClientRect().width || 860)), top = 46, rowH = 38;
+    if (LAND.matches) {
+      var card = $("card"), avail = card.getBoundingClientRect().bottom - svg.getBoundingClientRect().top - $("take").offsetHeight - 30;
+      rowH = Math.max(22, Math.min(40, Math.floor((avail - top - 8) / p)));
+    }
+    var H = top + p * rowH + 8;
     var labW = Math.round(W * 0.27), gap = Math.round(W * 0.025), fW = Math.round(W * 0.35), sW = (W - labW - fW - 3 * gap) / 2;
     var fX = labW + gap, sX = fX + fW + gap, pX = sX + sW + gap;
     svg.setAttribute("viewBox", "0 0 " + W + " " + H);
@@ -193,7 +219,7 @@
     });
   }
   var cur = "titanic", rt = null;
-  window.addEventListener("resize", function () { clearTimeout(rt); rt = setTimeout(function () { show(cur); }, 150); });
+  window.addEventListener("resize", function () { clearTimeout(rt); rt = setTimeout(function () { setVh(); show(cur); }, 150); });
   show("titanic");
 })();
 </script>
