@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>FADO on real data</title>
+<style>
+  :root {
+    --surface: #f4f6f9; --panel: #ffffff; --text: #0b0b0b; --text-2: #4a4a48; --muted: #8a8984;
+    --grid: #e4e3dd; --axis: #b9b8ae; --blue: #00467f; --pos: #00467f; --neg: #cc3c28;
+    --shap: #e69f00; --perm: #6f6e69; --border: #dcdcd6;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--surface); color: var(--text);
+    font: 17px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  main { max-width: 900px; margin: 0 auto; padding: 18px 16px 40px; }
+  h1 { font-size: 1.7rem; margin: 0; color: var(--blue); }
+  .lead { color: var(--text-2); margin: 4px 0 14px; }
+  .lead b.f { color: var(--pos); } .lead b.s { color: #b27800; } .lead b.p { color: var(--perm); }
+  .picker { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  @media (max-width: 820px) { .picker { gap: 6px; } .picker button { font-size: 0.9rem; padding: 8px 8px; } .picker button small { font-size: 0.72rem; } }
+  @media (max-width: 560px) { .picker { grid-template-columns: repeat(2, 1fr); } }
+  .picker button { font: inherit; text-align: left; padding: 9px 11px; border-radius: 10px; border: 1.5px solid var(--border);
+    background: var(--panel); color: var(--text); cursor: pointer; line-height: 1.2; min-height: 58px; }
+  .picker button small { display: block; color: var(--muted); font-size: 0.78rem; margin-top: 3px; }
+  .picker button.on { border-color: var(--blue); background: var(--blue); color: #fff; }
+  .picker button.on small { color: #d6e2ee; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin-top: 14px; }
+  .card h2 { margin: 0; font-size: 1.3rem; }
+  .q { margin: 2px 0 0; color: var(--text-2); }
+  .meta { color: var(--muted); font-size: 0.85rem; margin-top: 2px; }
+  svg { display: block; width: 100%; height: auto; margin-top: 8px; }
+  .card { overflow: hidden; }
+  svg text { font-family: inherit; fill: var(--text-2); font-size: 12px; }
+  svg .name { fill: var(--text); font-size: 15px; }
+  svg .head { fill: var(--text); font-size: 14px; font-weight: 600; }
+  svg .unit { fill: var(--muted); font-size: 11px; }
+  svg .val { font-size: 12px; font-weight: 600; }
+  .take { margin-top: 12px; padding: 10px 12px; border-left: 4px solid var(--blue); background: #eef3f8; border-radius: 0 8px 8px 0; }
+  .take.miss { border-left-color: var(--neg); background: #fbeeec; }
+  .foot { font-size: 0.8rem; color: var(--muted); margin-top: 14px; }
+  .foot p { margin: 4px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>FADO on real data</h1>
+  <p class="lead">Tap a dataset. Each one compares <b class="f">FADO</b>, which estimates the causal effect of each feature, with two
+    measures of how much a prediction model relies on each feature: <b class="s">SHAP</b> and <b class="p">permutation importance</b>.</p>
+  <div class="picker" id="picker"></div>
+  <div class="card">
+    <h2 id="title"></h2>
+    <p class="q" id="question"></p>
+    <p class="meta" id="meta"></p>
+    <svg id="chart" role="img"></svg>
+    <div class="take" id="take"></div>
+  </div>
+  <div class="foot">
+    <p><b>FADO</b>: estimated effect on the outcome of raising a feature by two standard deviations (in outcome sd); bars show ±2 bootstrap sd (30 resamples).
+      Blue raises the outcome, red lowers it. One pretrained model, no tuning, no causal graph supplied.</p>
+    <p><b>SHAP</b>: mean |TreeSHAP value| and <b>permutation importance</b>: drop in held-out R² when the feature is shuffled (5-fold), both for a gradient-boosted model (300 trees, depth 3).
+      Neither has a direction. Each method has its own scale; rows are sorted by FADO.</p>
+    <p>Everything was computed in advance on a sample of at most 512 rows; nothing runs on this device. Paper: arxiv.org/abs/2611.15607 · Live version for your own CSV: mlgh.net/fado-demo</p>
+  </div>
+</main>
+<script src="data.js"></script>
+<script>
+(function () {
+  var META = {
+    titanic: { title: "Titanic", sub: "who survived", q: "What affected whether a passenger survived the sinking in 1912?",
+      who: "passengers", lab: { pclass: "ticket class (1–3)", female: "female", age: "age", sibsp: "siblings/spouse aboard",
+        parch: "parents/children aboard", fare: "fare paid", embarked_S: "boarded at Southampton", got_lifeboat: "got a lifeboat" },
+      take: "Whether someone got a lifeboat predicts survival almost perfectly, so SHAP and permutation importance give every other feature almost no weight. FADO still finds large effects for being female, fare and ticket class: the things that decided who got a lifeboat." },
+    adult: { title: "Adult income", sub: "earning > $50k", q: "What affects whether a US adult earns more than $50k a year (1994 census)?",
+      who: "adults", lab: { age: "age", education_yrs: "years of education", married: "married", husband: "is a husband", male: "male",
+        white: "white", capital_gain: "capital gains", capital_loss: "capital losses", hours_per_week: "hours worked per week" },
+      take: "All three methods put being married first. FADO adds a direction and an uncertainty band: age and working hours raise the chance of a high income, and the capital-gains effect is large but very uncertain." },
+    compas: { title: "COMPAS", sub: "reoffending", q: "What affects whether a defendant in Broward County, Florida reoffends within two years?",
+      who: "defendants", lab: { age: "age", male: "male", black: "Black", juv_fel: "juvenile felonies", juv_misd: "juvenile misdemeanours",
+        juv_other: "other juvenile offences", priors: "prior convictions", felony: "charge is a felony", compas_score: "COMPAS risk score" },
+      take: "All three methods rank prior convictions and age highly. FADO adds the direction: more prior convictions raise the risk of reoffending; being older lowers it." },
+    heart: { title: "Heart disease", sub: "Cleveland clinic", q: "What is associated with a heart-disease diagnosis among Cleveland Clinic patients?",
+      who: "patients", lab: { age: "age", sex: "male", chest_pain_type: "chest pain type", resting_bp: "resting blood pressure", chol: "cholesterol",
+        fasting_sugar_hi: "high fasting blood sugar", restecg: "resting ECG", max_heart_rate: "max heart rate", exercise_angina: "angina on exercise",
+        st_depression: "ST depression on exercise", slope: "ST slope", n_vessels_fluoro: "vessels seen on fluoroscopy", thal: "thallium stress test" },
+      take: "SHAP and permutation importance rank the fluoroscopy vessel count first. FADO gives it almost no effect and puts the thallium stress test and ST depression first." },
+    student: { title: "Student grades", sub: "Portuguese schools", q: "What affects a secondary-school student’s final grade in Portuguese?",
+      who: "students", lab: { grade_term1: "term 1 grade", grade_term2: "term 2 grade", studytime: "weekly study time", failures: "past class failures",
+        absences: "absences", mother_educ: "mother’s education", father_educ: "father’s education", going_out: "going out with friends",
+        weekday_alcohol: "weekday alcohol", weekend_alcohol: "weekend alcohol", health: "health", age: "age", internet: "internet at home",
+        wants_higher_ed: "wants higher education" },
+      take: "The term 2 grade predicts the final grade so well that SHAP and permutation importance give study time, past failures and parents’ education almost nothing. FADO finds effects for all of them, in the expected directions." },
+    bike: { title: "Bike sharing", sub: "Washington DC", q: "What affects how many bikes are rented per day in Washington DC (2011–12)?",
+      who: "days", lab: { season: "season", yr: "2012 (vs 2011)", mnth: "month", holiday: "holiday", workingday: "working day",
+        weathersit: "bad weather (1–3)", temp: "temperature", feels_like_temp: "feels-like temperature", hum: "humidity", windspeed: "wind speed",
+        casual_riders: "casual riders" },
+      take: "Casual riders are part of the daily total being predicted, so they dominate SHAP and permutation importance. FADO also gives the weather a clear role: warmer days raise rentals and bad weather lowers them." },
+    nhanes: { title: "NHANES I", sub: "10-year mortality", q: "What affects whether a US adult died within 10 years (NHANES I follow-up)?",
+      who: "adults", lab: { age: "age", female: "female", physical_activity: "physical activity", systolic_bp: "systolic blood pressure",
+        pulse_pressure: "pulse pressure", bmi: "BMI", cholesterol: "cholesterol", serum_albumin: "serum albumin", sedimentation_rate: "sedimentation rate",
+        white_blood_cells: "white blood cells", hemoglobin: "haemoglobin", uric_acid: "uric acid" },
+      take: "All three methods put age first. FADO’s next largest effects are systolic and pulse pressure, which raise 10-year mortality, and being female, which lowers it." },
+    lalonde_log: { title: "Job training", sub: "LaLonde experiment", q: "Did a 1970s job-training programme raise earnings? Training was assigned at random.",
+      who: "men", lab: { treat: "got job training", age: "age", educ: "years of education", black: "Black", hisp: "Hispanic", marr: "married",
+        nodegree: "no high-school degree", re74: "earnings 1974", re75: "earnings 1975" },
+      take: "Training was assigned by lottery, so its causal effect is known from the experiment: it raised earnings. FADO ranks training first, with a positive effect. SHAP ranks age first and permutation importance ranks race first." },
+    nhefs: { title: "Quitting smoking", sub: "weight change", q: "What affected weight change between 1971 and 1982 (NHEFS)?",
+      who: "smokers", miss: true, lab: { quit_smoking: "quit smoking", sex: "female", age: "age", race: "non-white", school: "years of school",
+        cigs_per_day: "cigarettes per day", years_smoked: "years smoked", exercise: "lack of exercise", active: "inactivity in daily life",
+        weight_1971: "weight in 1971", sbp: "systolic blood pressure", alcoholfreq: "alcohol frequency", income: "income" },
+      take: "A miss for FADO. Careful causal analyses of this cohort find that quitting smoking added about 3 kg. FADO puts every effect here, including quitting, near zero." },
+    cattaneo2: { title: "Birthweight", sub: "smoking in pregnancy", q: "What affects a baby’s birthweight (Pennsylvania births)?",
+      who: "births", miss: true, lab: { mother_smokes: "mother smokes", mother_age: "mother’s age", mother_educ: "mother’s education", married: "married",
+        first_baby: "first baby", alcohol: "drinks alcohol", n_prenatal_visits: "prenatal visits", prenatal_1st_trim: "early prenatal care",
+        mother_white: "mother white", foreign: "mother foreign-born", deadkids: "previous infant death", low_bw_flag: "low-birthweight flag" },
+      take: "The low-birthweight flag is computed from birthweight itself, so it predicts the outcome but cannot cause it. SHAP and permutation importance rank it first by far; FADO gives it no effect. But FADO also misses smoking, which published analyses of these data estimate lowers birthweight by about 230 g." }
+  };
+  var ORDER = ["titanic", "adult", "compas", "heart", "student", "bike", "nhanes", "lalonde_log", "nhefs", "cattaneo2"];
+  var D = window.FADO_DATA, NS = "http://www.w3.org/2000/svg";
+  var $ = function (id) { return document.getElementById(id); };
+  function el(name, attrs, text) {
+    var e = document.createElementNS(NS, name);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function fmt(v) { return (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2); }
+
+  var picker = $("picker");
+  ORDER.forEach(function (k) {
+    var b = document.createElement("button");
+    b.innerHTML = META[k].title + "<small>" + META[k].sub + "</small>";
+    b.addEventListener("click", function () { show(k); });
+    b.id = "b-" + k; picker.appendChild(b);
+  });
+
+  function show(k) {
+    var m = META[k], d = D[k]; cur = k;
+    ORDER.forEach(function (j) { $("b-" + j).className = j === k ? "on" : ""; });
+    $("title").textContent = m.title;
+    $("question").textContent = m.q;
+    $("meta").textContent = d.n_total.toLocaleString("en-GB") + " " + m.who + (d.n_used < d.n_total ? " (" + d.n_used + "-row sample used)" : "") + " · outcome: " + d.y;
+    $("take").textContent = m.take; $("take").className = m.miss ? "take miss" : "take";
+    draw(m, d);
+  }
+
+  function draw(m, d) {
+    var svg = $("chart"); while (svg.firstChild) svg.removeChild(svg.firstChild);
+    var p = d.features.length, idx = [];
+    for (var i = 0; i < p; i++) idx.push(i);
+    idx.sort(function (a, b) { return Math.abs(d.fado[b]) - Math.abs(d.fado[a]); });
+    var W = Math.max(560, Math.round(svg.getBoundingClientRect().width || 860)), top = 46, rowH = 38, H = top + p * rowH + 8;
+    var labW = Math.round(W * 0.27), gap = Math.round(W * 0.025), fW = Math.round(W * 0.35), sW = (W - labW - fW - 3 * gap) / 2;
+    var fX = labW + gap, sX = fX + fW + gap, pX = sX + sW + gap;
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+    // scales
+    var fMax = 0.25, sMax = 1e-9, pMax = 1e-9;
+    for (i = 0; i < p; i++) {
+      fMax = Math.max(fMax, Math.abs(d.fado[i]) + 2 * d.fado_sd[i]);
+      sMax = Math.max(sMax, d.shap[i]); pMax = Math.max(pMax, d.perm[i]);
+    }
+    var fs = function (v) { return fX + fW / 2 + v / fMax * (fW / 2 - 46); };
+    // headers
+    svg.appendChild(el("text", { x: fX + fW / 2, y: 16, "text-anchor": "middle", "class": "head", style: "fill:var(--pos)" }, "FADO: causal effect"));
+    svg.appendChild(el("text", { x: fX + fW / 2, y: 32, "text-anchor": "middle", "class": "unit" }, "← lowers outcome · raises outcome →"));
+    svg.appendChild(el("text", { x: sX, y: 16, "class": "head", style: "fill:#b27800" }, "SHAP"));
+    svg.appendChild(el("text", { x: sX, y: 32, "class": "unit" }, "no direction"));
+    svg.appendChild(el("text", { x: pX, y: 16, "class": "head", style: "fill:var(--perm)" }, "Permutation"));
+    svg.appendChild(el("text", { x: pX, y: 32, "class": "unit" }, "no direction"));
+    // zero line for FADO
+    svg.appendChild(el("line", { x1: fs(0), x2: fs(0), y1: top - 4, y2: H - 6, stroke: "var(--axis)", "stroke-width": 1.5 }));
+    idx.forEach(function (j, r) {
+      var y = top + r * rowH, cy = y + rowH / 2;
+      if (r % 2 === 0) svg.appendChild(el("rect", { x: 0, y: y, width: W, height: rowH, fill: "#f7f7f4" }));
+      var nm = svg.appendChild(el("text", { x: labW, y: cy + 5, "text-anchor": "end", "class": "name" }, m.lab[d.features[j]] || d.features[j]));
+      var tl = nm.getComputedTextLength ? nm.getComputedTextLength() : 0;
+      if (tl > labW - 4) nm.setAttribute("style", "font-size:" + Math.floor(15 * (labW - 4) / tl) + "px");
+      // FADO bar + whisker
+      var v = d.fado[j], sd = d.fado_sd[j], col = v >= 0 ? "var(--pos)" : "var(--neg)";
+      var x0 = fs(Math.min(0, v)), x1 = fs(Math.max(0, v));
+      svg.appendChild(el("rect", { x: x0, y: cy - 8, width: Math.max(1, x1 - x0), height: 16, rx: 2, fill: col }));
+      var lo = fs(Math.max(-fMax, v - 2 * sd)), hi = fs(Math.min(fMax, v + 2 * sd));
+      svg.appendChild(el("line", { x1: lo, x2: hi, y1: cy, y2: cy, stroke: "#222", "stroke-width": 1.5 }));
+      svg.appendChild(el("line", { x1: lo, x2: lo, y1: cy - 5, y2: cy + 5, stroke: "#222", "stroke-width": 1.5 }));
+      svg.appendChild(el("line", { x1: hi, x2: hi, y1: cy - 5, y2: cy + 5, stroke: "#222", "stroke-width": 1.5 }));
+      var tx = v >= 0 ? Math.max(hi, x1) + 5 : Math.min(lo, x0) - 5;
+      if (Math.abs(v) >= 0.05) svg.appendChild(el("text", { x: tx, y: cy + 4, "text-anchor": v >= 0 ? "start" : "end", "class": "val", style: "fill:" + col }, fmt(v)));
+      // SHAP and permutation bars
+      svg.appendChild(el("rect", { x: sX, y: cy - 8, width: Math.max(1, d.shap[j] / sMax * sW), height: 16, rx: 2, fill: "var(--shap)" }));
+      svg.appendChild(el("rect", { x: pX, y: cy - 8, width: Math.max(1, Math.max(0, d.perm[j]) / pMax * sW), height: 16, rx: 2, fill: "var(--perm)" }));
+    });
+  }
+  var cur = "titanic", rt = null;
+  window.addEventListener("resize", function () { clearTimeout(rt); rt = setTimeout(function () { show(cur); }, 150); });
+  show("titanic");
+})();
+</script>
+</body>
+</html>
