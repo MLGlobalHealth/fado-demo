@@ -127,7 +127,7 @@
         mother_white: "mother white", foreign: "mother foreign-born", deadkids: "previous infant death", low_bw_flag: "low-birthweight flag" },
       take: "The low-birthweight flag is computed from birthweight itself, so it predicts the outcome but cannot cause it. SHAP and permutation importance rank it first by far; FADO gives it no effect. But FADO also misses smoking, which published analyses of these data estimate lowers birthweight by about 230 g." }
   };
-  var ORDER = ["titanic", "adult", "compas", "heart", "student", "bike", "nhanes", "lalonde_log", "nhefs", "cattaneo2"];
+  var ORDER = ["titanic", "adult", "compas", "heart", "student", "bike", "nhanes", "lalonde_log", "cattaneo2"];
   var D = window.FADO_DATA, NS = "http://www.w3.org/2000/svg";
   var LAND = window.matchMedia("(orientation: landscape) and (min-width: 900px)");
   function setVh() { document.documentElement.style.setProperty("--vh", window.innerHeight + "px"); }
